@@ -54,27 +54,39 @@ SHA-256 校验值（与服务器一致）：
 
 ## 四、如何运行
 
-模型文件需要由 llama.cpp 加载。支持该模型的 llama.cpp 从主仓库第 33626 号合并请求起提供，需要使用较新的版本。本机目前尚未安装。
+模型由 llama.cpp 加载，已安装在本机的 `New_Model/qwen4_mini/runtime/llama.cpp/`（版本 b13171，CUDA 12.4 构建）。双击 `New_Model/qwen4_mini/start_qwen4_2bit.bat` 即可启动，启动后用浏览器打开 http://127.0.0.1:9931 对话。
 
-以下命令来自 Unsloth 的文档，把其中 4-bit 的文件名换成了本目录的 2-bit 文件名，尚未在本机验证。在本目录下执行：
-
-思考模式（默认）：
+启动脚本中的命令如下（在 `qwen4_mini` 目录下执行）：
 
 ```
-llama-server --model Qwen4-35B-A3B-UD-IQ2_XS-00001-of-00002.gguf --load-mode mmap --lazy-mode on -ot per_layer_token_embd=CPU --temp 1.0 --top-p 0.95 --top-k 20 --min-p 0.0
-```
-
-非思考模式：
-
-```
-llama-server --model Qwen4-35B-A3B-UD-IQ2_XS-00001-of-00002.gguf --load-mode mmap --lazy-mode on -ot per_layer_token_embd=CPU --reasoning off --temp 0.7 --top-p 0.8 --top-k 20 --min-p 0.0 --presence-penalty 1.5
+runtime\llama.cpp\llama-server.exe --model quantized\UD-IQ2_XS\Qwen4-35B-A3B-UD-IQ2_XS-00001-of-00002.gguf --load-mode mmap --lazy-mode on -ngl 99 --cpu-moe -ot per_layer_token_embd=CPU --moe-cache-mib 4096 --host 127.0.0.1 --port 9931 -c 4096 --temp 1.0 --top-p 0.95 --top-k 20 --min-p 0.0
 ```
 
 参数说明：
 
-- `--load-mode mmap --lazy-mode on -ot per_layer_token_embd=CPU`：让词组嵌入表留在处理器一侧，按需从硬盘读取，减少内存和显存占用。
-- 第二个文件是词组嵌入表，按 Unsloth 的说明，加载第一个文件时会自动识别，不需要单独指定。
-- 启动后用浏览器打开命令行提示的地址（通常是 `http://127.0.0.1:8080`）即可对话。
+- `--load-mode mmap --lazy-mode on -ot per_layer_token_embd=CPU`：让词组嵌入表留在处理器一侧，按需从硬盘读取，不占显存。
+- `--cpu-moe`：路由专家的权重留在系统内存，由处理器计算。
+- `--moe-cache-mib 4096`：在显存里留出 4GB 缓存最近用到的专家，用到的专家不必每次都从内存搬运。这一项让生成速度从约 2.6 个词元每秒提高到约 19 个。
+- `-c 4096`：上下文长度设为 4096，加长会占用更多显存。
+- 关闭服务：在启动窗口按 Ctrl+C，或直接关闭窗口。
+
+### 本机实测（2026-12-12）
+
+本机配置：RTX 2070（8GB 显存），i7-9750H（6 核），32GB 内存。
+
+| 项目 | 结果 |
+| --- | --- |
+| 启动到可以对话 | 约 10 到 20 秒（文件已在系统缓存中时） |
+| 显存占用 | 约 6.7GB |
+| 进程内存占用 | 约 10GB |
+| 生成速度（稳定后） | 约 16 到 19 个词元每秒 |
+| 首次请求 | 约 54 秒，专家首次复制到显存缓存 |
+| 思考模式 | 正常，测试题回答正确 |
+
+两点经验：
+
+- 不要让显存被占满。按 Unsloth 文档的原始命令启动时，显存被占到约 7.9GB，第一个请求在 5 分钟内没有处理任何内容。把路由专家留在内存并限制显存用量后恢复正常。
+- 启动前尽量关闭占内存较多的程序。本机可用内存在不同时间点为 7 到 18GB 不等，可用内存偏少时启动会很慢。
 
 思考深度有四档：`xhigh`、`high`（默认）、`low`、`off`。
 
